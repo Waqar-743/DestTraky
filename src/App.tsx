@@ -193,6 +193,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    // `subscribeEvents` resolves asynchronously. If the effect is torn down before it resolves
+    // (React StrictMode double-mount, HMR), the old code never unsubscribed and every event was
+    // handled twice. Track cancellation and unsubscribe as soon as the promise lands.
+    let cancelled = false;
     let cleanup: (() => void) | null = null;
     void api
       .subscribeEvents({
@@ -209,9 +213,11 @@ export function App() {
         },
       })
       .then((unsub) => {
-        cleanup = unsub;
+        if (cancelled) unsub();
+        else cleanup = unsub;
       });
     return () => {
+      cancelled = true;
       cleanup?.();
     };
   }, [refreshLiveMetrics]);
