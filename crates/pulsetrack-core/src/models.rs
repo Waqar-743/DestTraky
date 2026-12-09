@@ -388,3 +388,133 @@ pub struct AlertNotification {
     pub target: String,
     pub timestamp_ms: i64,
 }
+
+// ---------------------------------------------------------------------------
+// Input sanitization for values arriving from the webview over IPC.
+// The UI already constrains these, but the backend must not trust it: oversized values
+// overflow `mins * 60` arithmetic (panic in debug, silent wrap in release) or drive huge loops.
+// ---------------------------------------------------------------------------
+
+/// Maximum accepted length for free-text names, labels and tags.
+pub const MAX_LABEL_LEN: usize = 128;
+
+/// True for `#RGB` or `#RRGGBB` hex colors.
+pub fn is_valid_hex_color(color: &str) -> bool {
+    let Some(hex) = color.strip_prefix('#') else {
+        return false;
+    };
+    matches!(hex.len(), 3 | 6) && hex.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+impl FocusConfig {
+    pub fn sanitized(mut self) -> Self {
+        self.focus_mins = self.focus_mins.clamp(1, 240);
+        self.short_break_mins = self.short_break_mins.clamp(1, 120);
+        self.long_break_mins = self.long_break_mins.clamp(1, 240);
+        self.cycles_before_long_break = self.cycles_before_long_break.min(24);
+        self
+    }
+}
+
+impl AppSettings {
+    pub fn sanitized(mut self) -> Self {
+        // 0 disables idle detection (supported by the tracker), otherwise 10s .. 4h
+        if self.idle_threshold_secs != 0 {
+            self.idle_threshold_secs = self.idle_threshold_secs.clamp(10, 14_400);
+        }
+        self.sleep_gap_threshold_secs = self.sleep_gap_threshold_secs.clamp(5, 3_600);
+        self.checkpoint_interval_secs = self.checkpoint_interval_secs.clamp(10, 3_600);
+        self.context_switch_debounce_secs = self.context_switch_debounce_secs.clamp(0, 600);
+        if self.theme != "light" && self.theme != "dark" {
+            self.theme = "dark".to_string();
+        }
+        self
+    }
+}
+
+impl DailyLimit {
+    pub fn validated(mut self) -> Result<Self, String> {
+        self.target_value = self.target_value.trim().to_string();
+        if self.target_value.is_empty() || self.target_value.len() > MAX_LABEL_LEN {
+            return Err("Limit target must be 1-128 characters".into());
+        }
+        self.daily_limit_mins = self.daily_limit_mins.clamp(1, 24 * 60);
+        Ok(self)
+    }
+}
+
+impl Category {
+    pub fn validated(mut self) -> Result<Self, String> {
+        self.name = self.name.trim().to_string();
+        if self.name.is_empty() || self.name.len() > MAX_LABEL_LEN {
+            return Err("Category name must be 1-128 characters".into());
+        }
+        if self.id.trim().is_empty() || self.id.len() > MAX_LABEL_LEN {
+            return Err("Invalid category id".into());
+        }
+        if !is_valid_hex_color(&self.color) {
+            return Err("Category color must be a hex color like #D98A1C".into());
+        }
+        if !self.weight.is_finite() {
+            self.weight = self.kind.weight();
+        }
+        self.weight = self.weight.clamp(0.0, 1.0);
+        Ok(self)
+    }
+}
+
+#[cfg(test)]
+mod sanitize_tests {
+    use super::*;
+
+    #[test]
+    fn sanitizers_clamp_out_of_range_values() {
+        let cfg = FocusConfig {
+            focus_mins: u32::MAX,
+            short_break_mins: 0,
+            long_break_mins: 99_999,
+            cycles_before_long_break: 1_000,
+            warn_on_distraction: true,
+        }
+        .sanitized();
+        assert_eq!((cfg.focus_mins, cfg.short_break_mins, cfg.long_break_mins), (240, 1, 240));
+
+        let mut s = AppSettings::default();
+        s.checkpoint_interval_secs = 0;
+        s.theme = "<script>".into();
+        let s = s.sanitized();
+        assert_eq!(s.checkpoint_interval_secs, 10);
+        assert_eq!(s.theme, "dark");
+
+        let lim = DailyLimit {
+            id: "x".into(),
+            target_type: LimitTargetType::App,
+            target_value: " Discord ".into(),
+            daily_limit_mins: i64::MAX,
+            enabled: true,
+            notify_at_80: true,
+        }
+        .validated()
+        .unwrap();
+        assert_eq!(lim.daily_limit_mins, 1440);
+        assert_eq!(lim.target_value, "Discord");
+    }
+
+    #[test]
+    fn category_validation_checks_color_and_weight() {
+        let base = Category {
+            id: "c".into(),
+            name: "Study".into(),
+            color: "#abc".into(),
+            kind: ProductivityKind::Productive,
+            weight: 7.0,
+            is_system: false,
+        };
+        assert_eq!(base.clone().validated().unwrap().weight, 1.0);
+        let mut bad = base.clone();
+        bad.color = "red; background:url(x)".into();
+        assert!(bad.validated().is_err());
+        assert!(is_valid_hex_color("#D98A1C"));
+        assert!(!is_valid_hex_color("#GGGGGG"));
+    }
+}
