@@ -20,7 +20,9 @@ use pulsetrack_core::models::{
 use pulsetrack_core::platform::create_platform_monitor;
 use pulsetrack_core::models::MAX_LABEL_LEN;
 use pulsetrack_core::rules::{test_rule_evaluation, validate_pattern};
-use pulsetrack_core::tracker::{merge_live_sessions, ActivityTracker};
+use pulsetrack_core::tracker::{
+    merge_live_sessions, split_session_by_midnight, ActiveBuffer, ActivityTracker,
+};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_dialog::DialogExt;
@@ -478,24 +480,27 @@ fn log_manual_session(
     if let Some(t) = &tag {
         tags.push(t.clone());
     }
-    let session = ActivitySession {
+    let buffer = ActiveBuffer {
         id: uuid::Uuid::new_v4().to_string(),
-        date: Local::now().format("%Y-%m-%d").to_string(),
         app_name: "Manual Task".to_string(),
         process_name: "manual".to_string(),
         window_title: title,
         domain_context: tag,
         category_id,
         start_ts,
-        end_ts: now_ms,
-        duration_secs: dur_secs,
+        last_active_ts: now_ms,
+        last_checkpoint_ts: now_ms,
         icon_key: None,
         tags,
-        is_manual: true,
     };
-    lk(&state.db).upsert_sessions(&[session.clone()]).map_err(|e| e.to_string())?;
+    // Split at local midnight: a 2h task logged at 00:30 previously stored 1.5h of yesterday under today.
+    let mut segments = split_session_by_midnight(&buffer, now_ms);
+    for seg in &mut segments {
+        seg.is_manual = true;
+    }
+    lk(&state.db).upsert_sessions(&segments).map_err(|e| e.to_string())?;
     state.data_dirty.store(true, Ordering::SeqCst);
-    Ok(session)
+    segments.pop().ok_or_else(|| "Failed to log task".to_string())
 }
 
 #[tauri::command]
