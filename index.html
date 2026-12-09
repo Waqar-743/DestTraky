@@ -3,6 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Static hosting (GitHub Pages) can't set headers, so the policy ships as meta tags.
+         No inline scripts or inline styles: theme bootstrapping lives in theme-init.js. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://waqar-743.github.io; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests"
+    />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>DestTraky — Free, private screen-time tracker for Windows</title>
     <meta
       name="description"
