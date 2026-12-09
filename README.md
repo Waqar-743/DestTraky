@@ -11,7 +11,7 @@
 
   <p>
     <strong>A 100% free, open-source, local-first Windows screen-time, timeline &amp; productivity tracker.</strong><br />
-    Non-admin Win32 tracking · Dual-lane timeline &amp; 28-day heatmap · Priority regex rules &amp; auto-tags · Bundled SQLite WAL — in a <strong>3.7 MB</strong> native Rust &amp; Tauri v2 installer.
+    Non-admin Win32 tracking · Dual-lane timeline &amp; 28-day heatmap · Priority regex rules &amp; auto-tags · Bundled SQLite WAL — in a <strong>3.8 MB</strong> native Rust &amp; Tauri v2 installer.
   </p>
 
   <p>
@@ -32,7 +32,7 @@
     <a href="https://github.com/Waqar-743/DestTraky/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/Waqar-743/DestTraky?style=flat-square&color=B45309" /></a>
     <img alt="Platform Windows 10/11 x64" src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-5C584E?style=flat-square" />
     <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-9E7B3B?style=flat-square" /></a>
-    <img alt="Installer Size 3.7 MB" src="https://img.shields.io/badge/Installer-3.7%20MB%20Native-181714?style=flat-square" />
+    <img alt="Installer Size 3.8 MB" src="https://img.shields.io/badge/Installer-3.8%20MB%20Native-181714?style=flat-square" />
   </p>
 
   <p>
@@ -74,9 +74,9 @@ Get the latest release from [GitHub Releases](https://github.com/Waqar-743/DestT
 
 | Distribution | File Name | Size | Best For |
 | :--- | :--- | :---: | :--- |
-| **EXE Setup (Recommended)** | [`DestTraky_1.1.0_x64-setup.exe`](https://github.com/Waqar-743/DestTraky/releases/latest/download/DestTraky_1.1.0_x64-setup.exe) | `3.7 MB` | Standard Windows 10/11 installation with Start Menu & uninstaller |
-| **MSI Installer** | [`DestTraky_1.1.0_x64_en-US.msi`](https://github.com/Waqar-743/DestTraky/releases/latest/download/DestTraky_1.1.0_x64_en-US.msi) | `5.2 MB` | Standard Windows Installer package for silent / managed installs |
-| **Portable Executable** | [`DestTraky_portable_x64.exe`](https://github.com/Waqar-743/DestTraky/releases/latest/download/DestTraky_portable_x64.exe) | `14.4 MB` | Zero-install single binary — run directly from any folder |
+| **EXE Setup (Recommended)** | [`DestTraky_1.1.0_x64-setup.exe`](https://github.com/Waqar-743/DestTraky/releases/latest/download/DestTraky_1.1.0_x64-setup.exe) | `3.8 MB` | Standard Windows 10/11 installation with Start Menu & uninstaller |
+| **MSI Installer** | [`DestTraky_1.1.0_x64_en-US.msi`](https://github.com/Waqar-743/DestTraky/releases/latest/download/DestTraky_1.1.0_x64_en-US.msi) | `5.4 MB` | Standard Windows Installer package for silent / managed installs |
+| **Portable Executable** | [`DestTraky_portable_x64.exe`](https://github.com/Waqar-743/DestTraky/releases/latest/download/DestTraky_portable_x64.exe) | `14.6 MB` | Zero-install single binary — run directly from any folder |
 
 > **100% Offline & Private:** Runs silently in your Windows system tray with no admin rights required. Zero telemetry, zero accounts, full CSV & JSON export anytime.
 
@@ -112,7 +112,7 @@ Get the latest release from [GitHub Releases](https://github.com/Waqar-743/DestT
 | Capability | DestTraky v1.1.0 | Cloud Trackers (RescueTime, Toggl) | Heavy Electron Trackers |
 | :--- | :---: | :---: | :---: |
 | **Price** | **Free & Open Source** | Monthly subscription | Free / Paid tiers |
-| **Installer Size** | **3.7 MB** | 80–180 MB | 100–250 MB+ |
+| **Installer Size** | **3.8 MB** | 80–180 MB | 100–250 MB+ |
 | **100% Local SQLite Storage** | **Yes (WAL mode)** | Cloud-first | Varies |
 | **Regex Rules + Live Sandbox** | **Built-in** | Limited / Paid | Rarely built-in |
 | **Dual-Lane Timeline & Manual Tasks** | **Built-in** | Paid add-ons | Partial |
