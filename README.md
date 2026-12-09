@@ -11,7 +11,7 @@
 
   <p>
     <strong>A 100% free, open-source, local-first Windows screen-time, timeline &amp; productivity tracker.</strong><br />
-    Non-admin Win32 tracking · Dual-lane timeline &amp; 28-day heatmap · Priority regex rules &amp; auto-tags · Bundled SQLite WAL — in a <strong>3.5 MB</strong> native Rust &amp; Tauri v2 installer.
+    Non-admin Win32 tracking · Dual-lane timeline &amp; 28-day heatmap · Priority regex rules &amp; auto-tags · Bundled SQLite WAL — in a <strong>3.7 MB</strong> native Rust &amp; Tauri v2 installer.
   </p>
 
   <p>
@@ -32,7 +32,7 @@
     <a href="https://github.com/Waqar-743/DestTraky/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/Waqar-743/DestTraky?style=flat-square&color=B45309" /></a>
     <img alt="Platform Windows 10/11 x64" src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-5C584E?style=flat-square" />
     <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-9E7B3B?style=flat-square" /></a>
-    <img alt="Installer Size 3.5 MB" src="https://img.shields.io/badge/Installer-3.5%20MB%20Native-181714?style=flat-square" />
+    <img alt="Installer Size 3.7 MB" src="https://img.shields.io/badge/Installer-3.7%20MB%20Native-181714?style=flat-square" />
   </p>
 
   <p>
@@ -112,7 +112,7 @@ Get the latest release from [GitHub Releases](https://github.com/Waqar-743/DestT
 | Capability | DestTraky v1.0.0 | Cloud Trackers (RescueTime, Toggl) | Heavy Electron Trackers |
 | :--- | :---: | :---: | :---: |
 | **Price** | **Free & Open Source** | Monthly subscription | Free / Paid tiers |
-| **Installer Size** | **3.5 MB** | 80–180 MB | 100–250 MB+ |
+| **Installer Size** | **3.7 MB** | 80–180 MB | 100–250 MB+ |
 | **100% Local SQLite Storage** | **Yes (WAL mode)** | Cloud-first | Varies |
 | **Regex Rules + Live Sandbox** | **Built-in** | Limited / Paid | Rarely built-in |
 | **Dual-Lane Timeline & Manual Tasks** | **Built-in** | Paid add-ons | Partial |
