@@ -5,7 +5,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::AppState;
+use crate::{lk, AppState};
 
 pub const TRAY_ID: &str = "pulsetrack-tray";
 pub const MENU_SUMMARY_ID: &str = "tray-summary";
@@ -34,11 +34,11 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                 if let Some(state) = app.try_state::<AppState>() {
                     let now_ms = Local::now().timestamp_millis();
                     let next_paused = {
-                        let mut tracker = state.tracker.lock().unwrap();
+                        let mut tracker = lk(&state.tracker);
                         let next = !tracker.paused;
                         let flushed = tracker.set_paused(next, now_ms);
                         if !flushed.is_empty() {
-                            let db = state.db.lock().unwrap();
+                            let db = lk(&state.db);
                             let _ = db.upsert_sessions(&flushed);
                         }
                         next
@@ -51,7 +51,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                 if let Some(state) = app.try_state::<AppState>() {
                     let now_ms = Local::now().timestamp_millis();
                     let runtime = {
-                        let mut focus = state.focus.lock().unwrap();
+                        let mut focus = lk(&state.focus);
                         if focus.running {
                             focus.pause();
                         } else {
@@ -67,9 +67,9 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                 if let Some(state) = app.try_state::<AppState>() {
                     state.quitting.store(true, Ordering::SeqCst);
                     let now_ms = Local::now().timestamp_millis();
-                    let flushed = state.tracker.lock().unwrap().shutdown(now_ms);
+                    let flushed = lk(&state.tracker).shutdown(now_ms);
                     if !flushed.is_empty() {
-                        let db = state.db.lock().unwrap();
+                        let db = lk(&state.db);
                         let _ = db.upsert_sessions(&flushed);
                     }
                 }
@@ -110,11 +110,11 @@ pub fn refresh_tray_labels(app: &AppHandle, state: &AppState) {
     };
 
     let (paused, today_secs, today_score) = {
-        let live = state.live.lock().unwrap();
+        let live = lk(&state.live);
         (live.paused, live.today_total_secs, live.today_score)
     };
     let (focus_running, focus_mins) = {
-        let focus = state.focus.lock().unwrap();
+        let focus = lk(&state.focus);
         (focus.running, focus.config.focus_mins)
     };
 

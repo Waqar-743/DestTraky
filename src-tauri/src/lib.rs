@@ -1,7 +1,7 @@
 mod tray;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use chrono::Local;
@@ -34,37 +34,41 @@ pub struct AppState {
     pub data_dirty: Arc<AtomicBool>,
 }
 
+/// Poison-tolerant lock. A panic on one thread (e.g. the background tracker) previously poisoned
+/// the mutex and turned every later `.lock().unwrap()` into a panic, bricking the whole app until
+/// restart. The guarded data stays consistent for our use, so recover the guard instead.
+pub(crate) fn lk<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 fn query_sessions_with_live(
     state: &AppState,
     start_date: &str,
     end_date: &str,
 ) -> Result<Vec<ActivitySession>, String> {
-    let stored = state
-        .db
-        .lock()
-        .unwrap()
+    let stored = lk(&state.db)
         .query_sessions(start_date, end_date)
         .map_err(|e| e.to_string())?;
     let now_ms = Local::now().timestamp_millis();
-    let live_snapshot = state.tracker.lock().unwrap().active_snapshot(now_ms);
+    let live_snapshot = lk(&state.tracker).active_snapshot(now_ms);
     Ok(merge_live_sessions(&stored, &live_snapshot, start_date, end_date))
 }
 
 #[tauri::command]
 fn get_live_status(state: State<AppState>) -> Result<LiveTrackingStatus, String> {
-    Ok(state.live.lock().unwrap().clone())
+    Ok(lk(&state.live).clone())
 }
 
 #[tauri::command]
 fn set_paused(app: AppHandle, state: State<AppState>, paused: bool) -> Result<LiveTrackingStatus, String> {
     let now_ms = Local::now().timestamp_millis();
-    let flushed = state.tracker.lock().unwrap().set_paused(paused, now_ms);
+    let flushed = lk(&state.tracker).set_paused(paused, now_ms);
     if !flushed.is_empty() {
-        state.db.lock().unwrap().upsert_sessions(&flushed).map_err(|e| e.to_string())?;
+        lk(&state.db).upsert_sessions(&flushed).map_err(|e| e.to_string())?;
         state.data_dirty.store(true, Ordering::SeqCst);
     }
     let live = {
-        let mut l = state.live.lock().unwrap();
+        let mut l = lk(&state.live);
         l.paused = paused;
         if paused {
             l.is_idle = false;
@@ -86,7 +90,7 @@ fn get_dashboard_summary(
     let (prev_start, prev_end) = compute_previous_range(&start_date, &end_date)?;
     let current = query_sessions_with_live(&state, &start_date, &end_date)?;
     let (previous, categories, settings, icons) = {
-        let db = state.db.lock().unwrap();
+        let db = lk(&state.db);
         (
             db.query_sessions(&prev_start, &prev_end).map_err(|e| e.to_string())?,
             db.list_categories().map_err(|e| e.to_string())?,
@@ -119,12 +123,12 @@ fn get_sessions(
 
 #[tauri::command]
 fn list_categories(state: State<AppState>) -> Result<Vec<Category>, String> {
-    state.db.lock().unwrap().list_categories().map_err(|e| e.to_string())
+    lk(&state.db).list_categories().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn save_category(state: State<AppState>, category: Category) -> Result<Vec<Category>, String> {
-    let db = state.db.lock().unwrap();
+    let db = lk(&state.db);
     db.save_category(&category).map_err(|e| e.to_string())?;
     state.data_dirty.store(true, Ordering::SeqCst);
     db.list_categories().map_err(|e| e.to_string())
@@ -132,7 +136,7 @@ fn save_category(state: State<AppState>, category: Category) -> Result<Vec<Categ
 
 #[tauri::command]
 fn delete_category(state: State<AppState>, id: String) -> Result<Vec<Category>, String> {
-    let db = state.db.lock().unwrap();
+    let db = lk(&state.db);
     db.delete_category(&id).map_err(|e| e.to_string())?;
     state.data_dirty.store(true, Ordering::SeqCst);
     db.list_categories().map_err(|e| e.to_string())
@@ -140,12 +144,12 @@ fn delete_category(state: State<AppState>, id: String) -> Result<Vec<Category>, 
 
 #[tauri::command]
 fn list_rules(state: State<AppState>) -> Result<Vec<CategoryRule>, String> {
-    state.db.lock().unwrap().list_rules().map_err(|e| e.to_string())
+    lk(&state.db).list_rules().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn save_rule(state: State<AppState>, rule: CategoryRule) -> Result<Vec<CategoryRule>, String> {
-    let db = state.db.lock().unwrap();
+    let db = lk(&state.db);
     db.save_rule(&rule).map_err(|e| e.to_string())?;
     let _ = db.recategorize_all_sessions();
     state.data_dirty.store(true, Ordering::SeqCst);
@@ -154,7 +158,7 @@ fn save_rule(state: State<AppState>, rule: CategoryRule) -> Result<Vec<CategoryR
 
 #[tauri::command]
 fn delete_rule(state: State<AppState>, id: String) -> Result<Vec<CategoryRule>, String> {
-    let db = state.db.lock().unwrap();
+    let db = lk(&state.db);
     db.delete_rule(&id).map_err(|e| e.to_string())?;
     let _ = db.recategorize_all_sessions();
     state.data_dirty.store(true, Ordering::SeqCst);
@@ -163,12 +167,12 @@ fn delete_rule(state: State<AppState>, id: String) -> Result<Vec<CategoryRule>, 
 
 #[tauri::command]
 fn list_ignore_rules(state: State<AppState>) -> Result<Vec<IgnoreRule>, String> {
-    state.db.lock().unwrap().list_ignore_rules().map_err(|e| e.to_string())
+    lk(&state.db).list_ignore_rules().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn save_ignore_rule(state: State<AppState>, rule: IgnoreRule) -> Result<Vec<IgnoreRule>, String> {
-    let db = state.db.lock().unwrap();
+    let db = lk(&state.db);
     db.save_ignore_rule(&rule).map_err(|e| e.to_string())?;
     state.data_dirty.store(true, Ordering::SeqCst);
     db.list_ignore_rules().map_err(|e| e.to_string())
@@ -176,7 +180,7 @@ fn save_ignore_rule(state: State<AppState>, rule: IgnoreRule) -> Result<Vec<Igno
 
 #[tauri::command]
 fn delete_ignore_rule(state: State<AppState>, id: String) -> Result<Vec<IgnoreRule>, String> {
-    let db = state.db.lock().unwrap();
+    let db = lk(&state.db);
     db.delete_ignore_rule(&id).map_err(|e| e.to_string())?;
     state.data_dirty.store(true, Ordering::SeqCst);
     db.list_ignore_rules().map_err(|e| e.to_string())
@@ -187,7 +191,7 @@ fn list_limit_statuses(state: State<AppState>) -> Result<Vec<DailyLimitStatus>, 
     let today = Local::now().format("%Y-%m-%d").to_string();
     let sessions = query_sessions_with_live(&state, &today, &today)?;
     let (limits, categories) = {
-        let db = state.db.lock().unwrap();
+        let db = lk(&state.db);
         (
             db.list_limits().map_err(|e| e.to_string())?,
             db.list_categories().map_err(|e| e.to_string())?,
@@ -199,7 +203,7 @@ fn list_limit_statuses(state: State<AppState>) -> Result<Vec<DailyLimitStatus>, 
 #[tauri::command]
 fn save_limit(state: State<AppState>, limit: DailyLimit) -> Result<Vec<DailyLimitStatus>, String> {
     {
-        let db = state.db.lock().unwrap();
+        let db = lk(&state.db);
         db.save_limit(&limit).map_err(|e| e.to_string())?;
     }
     state.data_dirty.store(true, Ordering::SeqCst);
@@ -209,7 +213,7 @@ fn save_limit(state: State<AppState>, limit: DailyLimit) -> Result<Vec<DailyLimi
 #[tauri::command]
 fn delete_limit(state: State<AppState>, id: String) -> Result<Vec<DailyLimitStatus>, String> {
     {
-        let db = state.db.lock().unwrap();
+        let db = lk(&state.db);
         db.delete_limit(&id).map_err(|e| e.to_string())?;
     }
     state.data_dirty.store(true, Ordering::SeqCst);
@@ -218,14 +222,14 @@ fn delete_limit(state: State<AppState>, id: String) -> Result<Vec<DailyLimitStat
 
 #[tauri::command]
 fn get_focus_state(state: State<AppState>) -> Result<FocusRuntimeState, String> {
-    Ok(state.focus.lock().unwrap().runtime_state())
+    Ok(lk(&state.focus).runtime_state())
 }
 
 #[tauri::command]
 fn focus_start(app: AppHandle, state: State<AppState>) -> Result<FocusRuntimeState, String> {
     let now_ms = Local::now().timestamp_millis();
     let rt = {
-        let mut focus = state.focus.lock().unwrap();
+        let mut focus = lk(&state.focus);
         focus.start_focus(now_ms);
         focus.runtime_state()
     };
@@ -237,7 +241,7 @@ fn focus_start(app: AppHandle, state: State<AppState>) -> Result<FocusRuntimeSta
 #[tauri::command]
 fn focus_pause(app: AppHandle, state: State<AppState>) -> Result<FocusRuntimeState, String> {
     let rt = {
-        let mut focus = state.focus.lock().unwrap();
+        let mut focus = lk(&state.focus);
         focus.pause();
         focus.runtime_state()
     };
@@ -250,7 +254,7 @@ fn focus_pause(app: AppHandle, state: State<AppState>) -> Result<FocusRuntimeSta
 fn focus_resume(app: AppHandle, state: State<AppState>) -> Result<FocusRuntimeState, String> {
     let now_ms = Local::now().timestamp_millis();
     let rt = {
-        let mut focus = state.focus.lock().unwrap();
+        let mut focus = lk(&state.focus);
         focus.resume(now_ms);
         focus.runtime_state()
     };
@@ -262,7 +266,7 @@ fn focus_resume(app: AppHandle, state: State<AppState>) -> Result<FocusRuntimeSt
 #[tauri::command]
 fn focus_reset(app: AppHandle, state: State<AppState>) -> Result<FocusRuntimeState, String> {
     let rt = {
-        let mut focus = state.focus.lock().unwrap();
+        let mut focus = lk(&state.focus);
         focus.reset();
         focus.runtime_state()
     };
@@ -276,13 +280,10 @@ fn update_focus_config(
     state: State<AppState>,
     config: FocusConfig,
 ) -> Result<FocusRuntimeState, String> {
-    state
-        .db
-        .lock()
-        .unwrap()
+    lk(&state.db)
         .save_focus_config(&config)
         .map_err(|e| e.to_string())?;
-    let mut focus = state.focus.lock().unwrap();
+    let mut focus = lk(&state.focus);
     focus.update_config(config);
     Ok(focus.runtime_state())
 }
@@ -293,17 +294,14 @@ fn list_focus_sessions(
     start_date: String,
     end_date: String,
 ) -> Result<Vec<FocusSessionRecord>, String> {
-    state
-        .db
-        .lock()
-        .unwrap()
+    lk(&state.db)
         .list_focus_sessions(&start_date, &end_date)
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn get_settings(state: State<AppState>) -> Result<AppSettings, String> {
-    state.db.lock().unwrap().load_settings().map_err(|e| e.to_string())
+    lk(&state.db).load_settings().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -312,10 +310,7 @@ fn save_settings(
     state: State<AppState>,
     settings: AppSettings,
 ) -> Result<AppSettings, String> {
-    state
-        .db
-        .lock()
-        .unwrap()
+    lk(&state.db)
         .save_settings(&settings)
         .map_err(|e| e.to_string())?;
     state.data_dirty.store(true, Ordering::SeqCst);
@@ -342,7 +337,7 @@ fn export_data(
     let (prev_start, prev_end) = compute_previous_range(&start_date, &end_date)?;
     let sessions = query_sessions_with_live(&state, &start_date, &end_date)?;
     let (content, default_name, ext) = {
-        let db = state.db.lock().unwrap();
+        let db = lk(&state.db);
         let categories = db.list_categories().map_err(|e| e.to_string())?;
         if format.eq_ignore_ascii_case("json") {
             let prev = db.query_sessions(&prev_start, &prev_end).map_err(|e| e.to_string())?;
@@ -416,10 +411,7 @@ fn log_manual_session(
         tags,
         is_manual: true,
     };
-    state
-        .db
-        .lock()
-        .unwrap()
+    lk(&state.db)
         .upsert_sessions(&[session.clone()])
         .map_err(|e| e.to_string())?;
     state.data_dirty.store(true, Ordering::SeqCst);
@@ -432,7 +424,7 @@ fn test_rule_match(
     app_name: String,
     window_title: String,
 ) -> Result<RuleTestResult, String> {
-    let db = state.db.lock().unwrap();
+    let db = lk(&state.db);
     let rules = db.list_rules().map_err(|e| e.to_string())?;
     let ignores = db.list_ignore_rules().map_err(|e| e.to_string())?;
     let proc_name = format!("{}.exe", app_name.trim().replace(' ', ""));
@@ -448,13 +440,10 @@ fn test_rule_match(
 
 #[tauri::command]
 fn clear_all_data(state: State<AppState>) -> Result<(), String> {
-    let mut tracker = state.tracker.lock().unwrap();
+    let mut tracker = lk(&state.tracker);
     tracker.current = None;
     drop(tracker);
-    state
-        .db
-        .lock()
-        .unwrap()
+    lk(&state.db)
         .clear_all_activity_data()
         .map_err(|e| e.to_string())?;
     state.data_dirty.store(true, Ordering::SeqCst);
@@ -493,9 +482,7 @@ fn spawn_background_monitor(app: AppHandle, state: AppState) {
 
             // Persist any newly extracted app icon
             while let Some((icon_key, data_url)) = monitor.take_new_icon() {
-                if let Ok(db) = state.db.lock() {
-                    let _ = db.save_icon(&icon_key, &data_url, now_ms);
-                }
+                let _ = lk(&state.db).save_icon(&icon_key, &data_url, now_ms);
             }
 
             // Reload config & stored today sessions ONLY when dirty or when the local date changes
@@ -503,7 +490,7 @@ fn spawn_background_monitor(app: AppHandle, state: AppState) {
             let needs_reload = cached_today_date != today
                 || state.data_dirty.swap(false, Ordering::SeqCst);
             if needs_reload {
-                let db = state.db.lock().unwrap();
+                let db = lk(&state.db);
                 settings = db.load_settings().unwrap_or_default();
                 rules = db.list_rules().unwrap_or_default();
                 ignore_rules = db.list_ignore_rules().unwrap_or_default();
@@ -514,7 +501,7 @@ fn spawn_background_monitor(app: AppHandle, state: AppState) {
             }
 
             let (out, live_snapshot, paused) = {
-                let mut tracker = state.tracker.lock().unwrap();
+                let mut tracker = lk(&state.tracker);
                 let out = tracker.tick(now_ms, sample, &settings, &rules, &ignore_rules);
                 let snap = tracker.active_snapshot(now_ms);
                 (out, snap, tracker.paused)
@@ -522,7 +509,7 @@ fn spawn_background_monitor(app: AppHandle, state: AppState) {
 
             // Persist ONLY transitions and periodic checkpoints (never every 1s)
             if !out.flushed.is_empty() || !out.checkpoint.is_empty() {
-                let db = state.db.lock().unwrap();
+                let db = lk(&state.db);
                 if !out.flushed.is_empty() {
                     let _ = db.upsert_sessions(&out.flushed);
                 }
@@ -543,7 +530,7 @@ fn spawn_background_monitor(app: AppHandle, state: AppState) {
             let today_score = calculate_productivity_score(&live_today_sessions, &categories);
 
             let live_status = {
-                let mut live = state.live.lock().unwrap();
+                let mut live = lk(&state.live);
                 live.paused = paused;
                 live.is_idle = out.is_idle;
                 live.is_fullscreen_suppressed = out.is_fullscreen_suppressed;
@@ -574,7 +561,7 @@ fn spawn_background_monitor(app: AppHandle, state: AppState) {
 
             // Tick Focus timer & check distraction alerts
             let (focus_state, focus_completed_rec, focus_alerts) = {
-                let mut focus = state.focus.lock().unwrap();
+                let mut focus = lk(&state.focus);
                 let (rec, done_alert) = focus.tick_1s(now_ms);
                 let mut alerts = Vec::new();
                 if let Some(a) = done_alert {
@@ -594,11 +581,11 @@ fn spawn_background_monitor(app: AppHandle, state: AppState) {
             };
 
             if let Some(rec) = focus_completed_rec {
-                let db = state.db.lock().unwrap();
+                let db = lk(&state.db);
                 let _ = db.save_focus_session(&rec);
                 let dates = db.list_completed_focus_dates().unwrap_or_default();
                 let streak = compute_focus_streak(&dates, Local::now().date_naive());
-                state.focus.lock().unwrap().current_streak_days = streak;
+                lk(&state.focus).current_streak_days = streak;
             }
 
             for alert in focus_alerts {
@@ -703,10 +690,7 @@ pub fn run() {
                     if state.quitting.load(Ordering::SeqCst) {
                         return;
                     }
-                    let minimize = state
-                        .db
-                        .lock()
-                        .unwrap()
+                    let minimize = lk(&state.db)
                         .load_settings()
                         .map(|s| s.minimize_to_tray)
                         .unwrap_or(true);
