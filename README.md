@@ -19,7 +19,7 @@
       <img alt="DestTraky Live Website" src="https://img.shields.io/badge/Website-Live%20Preview-9E7B3B?style=for-the-badge&logo=googlechrome&logoColor=white" />
     </a>
     <a href="https://github.com/Waqar-743/DestTraky/releases/latest">
-      <img alt="Download DestTraky v1.0.0" src="https://img.shields.io/badge/Download-v1.0.0%20for%20Windows-D97706?style=for-the-badge&logo=windows&logoColor=white" />
+      <img alt="Download DestTraky v1.1.0" src="https://img.shields.io/badge/Download-v1.1.0%20for%20Windows-D97706?style=for-the-badge&logo=windows&logoColor=white" />
     </a>
     <a href="https://github.com/Waqar-743/DestTraky/actions/workflows/build-windows.yml">
       <img alt="Windows Build CI" src="https://img.shields.io/badge/CI-Windows%20x64%20Build-181714?style=for-the-badge&logo=githubactions&logoColor=white" />
@@ -74,8 +74,8 @@ Get the latest release from [GitHub Releases](https://github.com/Waqar-743/DestT
 
 | Distribution | File Name | Size | Best For |
 | :--- | :--- | :---: | :--- |
-| **EXE Setup (Recommended)** | [`DestTraky_1.0.0_x64-setup.exe`](https://github.com/Waqar-743/DestTraky/releases/latest/download/DestTraky_1.0.0_x64-setup.exe) | `3.7 MB` | Standard Windows 10/11 installation with Start Menu & uninstaller |
-| **MSI Installer** | [`DestTraky_1.0.0_x64_en-US.msi`](https://github.com/Waqar-743/DestTraky/releases/latest/download/DestTraky_1.0.0_x64_en-US.msi) | `5.2 MB` | Standard Windows Installer package for silent / managed installs |
+| **EXE Setup (Recommended)** | [`DestTraky_1.1.0_x64-setup.exe`](https://github.com/Waqar-743/DestTraky/releases/latest/download/DestTraky_1.1.0_x64-setup.exe) | `3.7 MB` | Standard Windows 10/11 installation with Start Menu & uninstaller |
+| **MSI Installer** | [`DestTraky_1.1.0_x64_en-US.msi`](https://github.com/Waqar-743/DestTraky/releases/latest/download/DestTraky_1.1.0_x64_en-US.msi) | `5.2 MB` | Standard Windows Installer package for silent / managed installs |
 | **Portable Executable** | [`DestTraky_portable_x64.exe`](https://github.com/Waqar-743/DestTraky/releases/latest/download/DestTraky_portable_x64.exe) | `14.4 MB` | Zero-install single binary — run directly from any folder |
 
 > **100% Offline & Private:** Runs silently in your Windows system tray with no admin rights required. Zero telemetry, zero accounts, full CSV & JSON export anytime.
@@ -109,7 +109,7 @@ Get the latest release from [GitHub Releases](https://github.com/Waqar-743/DestT
 
 ## Why DestTraky?
 
-| Capability | DestTraky v1.0.0 | Cloud Trackers (RescueTime, Toggl) | Heavy Electron Trackers |
+| Capability | DestTraky v1.1.0 | Cloud Trackers (RescueTime, Toggl) | Heavy Electron Trackers |
 | :--- | :---: | :---: | :---: |
 | **Price** | **Free & Open Source** | Monthly subscription | Free / Paid tiers |
 | **Installer Size** | **3.7 MB** | 80–180 MB | 100–250 MB+ |

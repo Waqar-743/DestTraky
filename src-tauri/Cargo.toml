@@ -1,6 +1,6 @@
 [package]
 name = "pulsetrack"
-version = "1.0.0"
+version = "1.1.0"
 description = "DestTraky — Local-first Windows screen-time & productivity monitor"
 authors = ["Waqar Ahmed"]
 edition = "2021"
