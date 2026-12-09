@@ -1,10 +1,10 @@
 {
-  "name": "DestTraky — Windows Screen-Time & Timeline Tracker",
+  "name": "DestTraky — Screen-time tracker for Windows",
   "short_name": "DestTraky",
   "description": "100% free, open-source, local-first Windows screen-time, dual-lane timeline, and rule-based productivity tracker.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#f6f4ee",
+  "background_color": "#eeedea",
   "theme_color": "#d97706",
   "icons": [
     {
