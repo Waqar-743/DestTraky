@@ -1,11 +1,11 @@
-use std::sync::atomic::Ordering;
-
 use chrono::Local;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, Wry};
 
-use crate::{lk, AppState};
+use std::sync::atomic::Ordering;
+
+use crate::{apply_pause, lk, AppState};
 
 pub const TRAY_ID: &str = "pulsetrack-tray";
 pub const MENU_SUMMARY_ID: &str = "tray-summary";
@@ -13,6 +13,13 @@ pub const MENU_PAUSE_ID: &str = "tray-pause";
 pub const MENU_FOCUS_ID: &str = "tray-focus";
 pub const MENU_OPEN_ID: &str = "tray-open";
 pub const MENU_QUIT_ID: &str = "tray-quit";
+
+/// Handles to the tray menu items whose labels change, so they can be updated in place.
+struct TrayItems {
+    summary: MenuItem<Wry>,
+    pause: MenuItem<Wry>,
+    focus: MenuItem<Wry>,
+}
 
 pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let summary = MenuItem::with_id(app, MENU_SUMMARY_ID, "Today: 0m", false, None::<&str>)?;
@@ -24,6 +31,11 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, MENU_QUIT_ID, "Quit DestTraky", true, None::<&str>)?;
 
     let menu = Menu::with_items(app, &[&summary, &sep1, &pause, &focus, &sep2, &open, &quit])?;
+    app.manage(TrayItems {
+        summary: summary.clone(),
+        pause: pause.clone(),
+        focus: focus.clone(),
+    });
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
@@ -32,19 +44,8 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
             MENU_OPEN_ID => show_main_window(app),
             MENU_PAUSE_ID => {
                 if let Some(state) = app.try_state::<AppState>() {
-                    let now_ms = Local::now().timestamp_millis();
-                    let next_paused = {
-                        let mut tracker = lk(&state.tracker);
-                        let next = !tracker.paused;
-                        let flushed = tracker.set_paused(next, now_ms);
-                        if !flushed.is_empty() {
-                            let db = lk(&state.db);
-                            let _ = db.upsert_sessions(&flushed);
-                        }
-                        next
-                    };
-                    let _ = app.emit("pulsetrack:paused", next_paused);
-                    refresh_tray_labels(app, &state);
+                    let next = !lk(&state.tracker).paused;
+                    let _ = apply_pause(app, &state, next);
                 }
             }
             MENU_FOCUS_ID => {
@@ -69,8 +70,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                     let now_ms = Local::now().timestamp_millis();
                     let flushed = lk(&state.tracker).shutdown(now_ms);
                     if !flushed.is_empty() {
-                        let db = lk(&state.db);
-                        let _ = db.upsert_sessions(&flushed);
+                        let _ = lk(&state.db).upsert_sessions(&flushed);
                     }
                 }
                 app.exit(0);
@@ -141,19 +141,10 @@ pub fn refresh_tray_labels(app: &AppHandle, state: &AppState) {
     };
     let _ = tray.set_tooltip(Some(&tooltip));
 
-    if let Ok(summary) = MenuItem::with_id(app, MENU_SUMMARY_ID, &summary_text, false, None::<&str>) {
-        if let (Ok(sep1), Ok(pause), Ok(focus), Ok(sep2), Ok(open), Ok(quit)) = (
-            PredefinedMenuItem::separator(app),
-            MenuItem::with_id(app, MENU_PAUSE_ID, pause_text, true, None::<&str>),
-            MenuItem::with_id(app, MENU_FOCUS_ID, &focus_text, true, None::<&str>),
-            PredefinedMenuItem::separator(app),
-            MenuItem::with_id(app, MENU_OPEN_ID, "Open Dashboard", true, None::<&str>),
-            MenuItem::with_id(app, MENU_QUIT_ID, "Quit DestTraky", true, None::<&str>),
-        ) {
-            if let Ok(menu) = Menu::with_items(app, &[&summary, &sep1, &pause, &focus, &sep2, &open, &quit]) {
-                let _ = tray.set_menu(Some(menu));
-            }
-        }
+    if let Some(items) = app.try_state::<TrayItems>() {
+        let _ = items.summary.set_text(&summary_text);
+        let _ = items.pause.set_text(pause_text);
+        let _ = items.focus.set_text(&focus_text);
     }
 }
 

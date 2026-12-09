@@ -41,6 +41,30 @@ pub(crate) fn lk<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Pause / resume tracking. Shared by the `set_paused` command and the tray menu so both paths
+/// persist the flushed session, mark cached data dirty and push the new state to the UI.
+pub(crate) fn apply_pause(app: &AppHandle, state: &AppState, paused: bool) -> Result<LiveTrackingStatus, String> {
+    let now_ms = Local::now().timestamp_millis();
+    let flushed = lk(&state.tracker).set_paused(paused, now_ms);
+    if !flushed.is_empty() {
+        lk(&state.db).upsert_sessions(&flushed).map_err(|e| e.to_string())?;
+    }
+    state.data_dirty.store(true, Ordering::SeqCst);
+    let live = {
+        let mut l = lk(&state.live);
+        l.paused = paused;
+        if paused {
+            l.is_idle = false;
+            l.active_duration_secs = 0;
+        }
+        l.clone()
+    };
+    let _ = app.emit("pulsetrack:live", &live);
+    let _ = app.emit("pulsetrack:paused", paused);
+    tray::refresh_tray_labels(app, state);
+    Ok(live)
+}
+
 fn query_sessions_with_live(
     state: &AppState,
     start_date: &str,
@@ -61,24 +85,7 @@ fn get_live_status(state: State<AppState>) -> Result<LiveTrackingStatus, String>
 
 #[tauri::command]
 fn set_paused(app: AppHandle, state: State<AppState>, paused: bool) -> Result<LiveTrackingStatus, String> {
-    let now_ms = Local::now().timestamp_millis();
-    let flushed = lk(&state.tracker).set_paused(paused, now_ms);
-    if !flushed.is_empty() {
-        lk(&state.db).upsert_sessions(&flushed).map_err(|e| e.to_string())?;
-        state.data_dirty.store(true, Ordering::SeqCst);
-    }
-    let live = {
-        let mut l = lk(&state.live);
-        l.paused = paused;
-        if paused {
-            l.is_idle = false;
-            l.active_duration_secs = 0;
-        }
-        l.clone()
-    };
-    let _ = app.emit("pulsetrack:live", &live);
-    tray::refresh_tray_labels(&app, &state);
-    Ok(live)
+    apply_pause(&app, &state, paused)
 }
 
 #[tauri::command]
