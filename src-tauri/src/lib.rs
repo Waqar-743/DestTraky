@@ -98,7 +98,7 @@ fn set_paused(app: AppHandle, state: State<AppState>, paused: bool) -> Result<Li
     apply_pause(&app, &state, paused)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_dashboard_summary(
     state: State<AppState>,
     start_date: String,
@@ -129,7 +129,7 @@ fn get_dashboard_summary(
     ))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_sessions(
     state: State<AppState>,
     start_date: String,
@@ -164,7 +164,7 @@ fn list_rules(state: State<AppState>) -> Result<Vec<CategoryRule>, String> {
     lk(&state.db).list_rules().map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn save_rule(state: State<AppState>, rule: CategoryRule) -> Result<Vec<CategoryRule>, String> {
     let db = lk(&state.db);
     db.save_rule(&rule).map_err(|e| e.to_string())?;
@@ -173,7 +173,7 @@ fn save_rule(state: State<AppState>, rule: CategoryRule) -> Result<Vec<CategoryR
     db.list_rules().map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_rule(state: State<AppState>, id: String) -> Result<Vec<CategoryRule>, String> {
     let db = lk(&state.db);
     db.delete_rule(&id).map_err(|e| e.to_string())?;
@@ -305,7 +305,7 @@ fn update_focus_config(
     Ok(focus.runtime_state())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_focus_sessions(
     state: State<AppState>,
     start_date: String,
@@ -343,7 +343,9 @@ fn save_settings(
     Ok(settings)
 }
 
-#[tauri::command]
+// NOTE: must stay `async` — `blocking_save_file` deadlocks / freezes the UI when called on the
+// main thread, which is where non-async Tauri commands run.
+#[tauri::command(async)]
 fn export_data(
     app: AppHandle,
     state: State<AppState>,
@@ -455,7 +457,7 @@ fn test_rule_match(
     ))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn clear_all_data(state: State<AppState>) -> Result<(), String> {
     let mut tracker = lk(&state.tracker);
     tracker.current = None;
