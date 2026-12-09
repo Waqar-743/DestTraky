@@ -2,6 +2,8 @@
 name = "pulsetrack-core"
 version = "1.0.0"
 edition = "2021"
+license = "MIT"
+repository = "https://github.com/Waqar-743/DestTraky"
 description = "Core tracking, storage, rules, analytics, focus, and Windows platform engine for DestTraky"
 
 [dependencies]

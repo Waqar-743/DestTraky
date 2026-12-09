@@ -2,8 +2,10 @@
 name = "pulsetrack"
 version = "1.0.0"
 description = "DestTraky — Local-first Windows screen-time & productivity monitor"
-authors = ["DestTraky"]
+authors = ["Waqar Ahmed"]
 edition = "2021"
+license = "MIT"
+repository = "https://github.com/Waqar-743/DestTraky"
 
 [lib]
 name = "pulsetrack_lib"

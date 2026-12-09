@@ -31,6 +31,7 @@
     <a href="https://github.com/Waqar-743/DestTraky/releases"><img alt="GitHub Downloads" src="https://img.shields.io/github/downloads/Waqar-743/DestTraky/total?style=flat-square&color=9E7B3B" /></a>
     <a href="https://github.com/Waqar-743/DestTraky/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/Waqar-743/DestTraky?style=flat-square&color=B45309" /></a>
     <img alt="Platform Windows 10/11 x64" src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-5C584E?style=flat-square" />
+    <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-9E7B3B?style=flat-square" /></a>
     <img alt="Installer Size 3.5 MB" src="https://img.shields.io/badge/Installer-3.5%20MB%20Native-181714?style=flat-square" />
   </p>
 
@@ -185,6 +186,12 @@ Contributions, bug reports, and feature ideas are welcome!
 
 - **Report a Bug / Request a Feature:** [GitHub Issues](https://github.com/Waqar-743/DestTraky/issues)
 - **Releases & Changelogs:** [GitHub Releases](https://github.com/Waqar-743/DestTraky/releases)
+
+---
+
+## License
+
+DestTraky is released under the [MIT License](LICENSE). You are free to use, modify, and redistribute it, including commercially, as long as the copyright notice is kept.
 
 ---
 
