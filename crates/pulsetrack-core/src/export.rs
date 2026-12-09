@@ -52,10 +52,47 @@ pub fn export_structured_json(
     serde_json::to_string_pretty(&payload)
 }
 
+/// Escape a CSV field and neutralize spreadsheet formula injection (CWE-1236).
+///
+/// Window titles are attacker-controlled (any web page can set its `<title>`), so a title such as
+/// `=HYPERLINK("http://evil","click")` would otherwise execute as a formula when the export is
+/// opened in Excel / LibreOffice / Sheets. Fields starting with a formula trigger are prefixed
+/// with a single quote so spreadsheet apps treat them as plain text.
 fn csv_escape(field: &str) -> String {
+    let neutralized;
+    let field = if field.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        neutralized = format!("'{field}");
+        neutralized.as_str()
+    } else {
+        field
+    };
     if field.contains(',') || field.contains('"') || field.contains('\n') || field.contains('\r') {
         format!("\"{}\"", field.replace('"', "\"\""))
     } else {
         field.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::csv_escape;
+
+    #[test]
+    fn csv_escape_quotes_delimiters() {
+        assert_eq!(csv_escape("a,b"), "\"a,b\"");
+        assert_eq!(csv_escape("say \"hi\""), "\"say \"\"hi\"\"\"");
+        assert_eq!(csv_escape("plain title"), "plain title");
+    }
+
+    #[test]
+    fn csv_escape_neutralizes_formula_injection() {
+        assert_eq!(csv_escape("=1+1"), "'=1+1");
+        assert_eq!(csv_escape("+SUM(A1)"), "'+SUM(A1)");
+        assert_eq!(csv_escape("-2"), "'-2");
+        assert_eq!(csv_escape("@cmd"), "'@cmd");
+        assert_eq!(
+            csv_escape("=HYPERLINK(\"http://x\",\"y\")"),
+            "\"'=HYPERLINK(\"\"http://x\"\",\"\"y\"\")\""
+        );
     }
 }
