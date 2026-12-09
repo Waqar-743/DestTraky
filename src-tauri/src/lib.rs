@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use chrono::Local;
+use chrono::{Local, NaiveDate};
 use pulsetrack_core::analytics::{
     build_dashboard_summary, calculate_productivity_score, compute_previous_range,
 };
@@ -18,7 +18,8 @@ use pulsetrack_core::models::{
     LiveTrackingStatus, ProductivityKind, RuleTestResult,
 };
 use pulsetrack_core::platform::create_platform_monitor;
-use pulsetrack_core::rules::test_rule_evaluation;
+use pulsetrack_core::models::MAX_LABEL_LEN;
+use pulsetrack_core::rules::{test_rule_evaluation, validate_pattern};
 use pulsetrack_core::tracker::{merge_live_sessions, ActivityTracker};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
@@ -39,6 +40,34 @@ pub struct AppState {
 /// restart. The guarded data stays consistent for our use, so recover the guard instead.
 pub(crate) fn lk<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Longest accepted date range for queries/exports (~10 years). Bounds the per-day bucket loop in
+/// analytics, which previously could be driven to millions of iterations by a crafted range.
+const MAX_RANGE_DAYS: i64 = 3_660;
+const MAX_TITLE_LEN: usize = 256;
+const MAX_TEST_INPUT_LEN: usize = 2_048;
+
+fn validate_range(start_date: &str, end_date: &str) -> Result<(), String> {
+    let start = NaiveDate::parse_from_str(start_date, "%Y-%m-%d")
+        .map_err(|_| "Invalid start date (expected YYYY-MM-DD)".to_string())?;
+    let end = NaiveDate::parse_from_str(end_date, "%Y-%m-%d")
+        .map_err(|_| "Invalid end date (expected YYYY-MM-DD)".to_string())?;
+    if end < start {
+        return Err("End date must be on or after start date".into());
+    }
+    if (end - start).num_days() > MAX_RANGE_DAYS {
+        return Err("Date range is too large".into());
+    }
+    Ok(())
+}
+
+fn validate_tag(tag: &Option<String>) -> Result<Option<String>, String> {
+    match tag.as_deref().map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(t) if t.len() > MAX_LABEL_LEN => Err("Tag is too long (max 128 characters)".into()),
+        Some(t) => Ok(Some(t.to_string())),
+    }
 }
 
 /// Pause / resume tracking. Shared by the `set_paused` command and the tray menu so both paths
@@ -104,6 +133,7 @@ fn get_dashboard_summary(
     start_date: String,
     end_date: String,
 ) -> Result<DashboardSummary, String> {
+    validate_range(&start_date, &end_date)?;
     let (prev_start, prev_end) = compute_previous_range(&start_date, &end_date)?;
     let current = query_sessions_with_live(&state, &start_date, &end_date)?;
     let (previous, categories, settings, icons) = {
@@ -135,6 +165,7 @@ fn get_sessions(
     start_date: String,
     end_date: String,
 ) -> Result<Vec<ActivitySession>, String> {
+    validate_range(&start_date, &end_date)?;
     query_sessions_with_live(&state, &start_date, &end_date)
 }
 
@@ -145,7 +176,12 @@ fn list_categories(state: State<AppState>) -> Result<Vec<Category>, String> {
 
 #[tauri::command]
 fn save_category(state: State<AppState>, category: Category) -> Result<Vec<Category>, String> {
+    let mut category = category.validated()?;
     let db = lk(&state.db);
+    // Only seeded categories are system categories; the webview must not mint new undeletable ones.
+    if !db.category_exists(&category.id).map_err(|e| e.to_string())? {
+        category.is_system = false;
+    }
     db.save_category(&category).map_err(|e| e.to_string())?;
     state.data_dirty.store(true, Ordering::SeqCst);
     db.list_categories().map_err(|e| e.to_string())
@@ -166,7 +202,15 @@ fn list_rules(state: State<AppState>) -> Result<Vec<CategoryRule>, String> {
 
 #[tauri::command(async)]
 fn save_rule(state: State<AppState>, rule: CategoryRule) -> Result<Vec<CategoryRule>, String> {
+    let mut rule = rule;
+    validate_pattern(&rule.pattern, rule.is_regex)?;
+    rule.pattern = rule.pattern.trim().to_string();
+    rule.tag = validate_tag(&rule.tag)?;
+    rule.priority = rule.priority.clamp(-1_000, 1_000);
     let db = lk(&state.db);
+    if !db.category_exists(&rule.category_id).map_err(|e| e.to_string())? {
+        return Err("Rule points at an unknown category".into());
+    }
     db.save_rule(&rule).map_err(|e| e.to_string())?;
     let _ = db.recategorize_all_sessions();
     state.data_dirty.store(true, Ordering::SeqCst);
@@ -189,6 +233,9 @@ fn list_ignore_rules(state: State<AppState>) -> Result<Vec<IgnoreRule>, String> 
 
 #[tauri::command]
 fn save_ignore_rule(state: State<AppState>, rule: IgnoreRule) -> Result<Vec<IgnoreRule>, String> {
+    let mut rule = rule;
+    validate_pattern(&rule.pattern, rule.is_regex)?;
+    rule.pattern = rule.pattern.trim().to_string();
     let db = lk(&state.db);
     db.save_ignore_rule(&rule).map_err(|e| e.to_string())?;
     state.data_dirty.store(true, Ordering::SeqCst);
@@ -219,8 +266,14 @@ fn list_limit_statuses(state: State<AppState>) -> Result<Vec<DailyLimitStatus>, 
 
 #[tauri::command]
 fn save_limit(state: State<AppState>, limit: DailyLimit) -> Result<Vec<DailyLimitStatus>, String> {
+    let limit = limit.validated()?;
     {
         let db = lk(&state.db);
+        if limit.target_type == pulsetrack_core::models::LimitTargetType::Category
+            && !db.category_exists(&limit.target_value).map_err(|e| e.to_string())?
+        {
+            return Err("Limit points at an unknown category".into());
+        }
         db.save_limit(&limit).map_err(|e| e.to_string())?;
     }
     state.data_dirty.store(true, Ordering::SeqCst);
@@ -297,6 +350,7 @@ fn update_focus_config(
     state: State<AppState>,
     config: FocusConfig,
 ) -> Result<FocusRuntimeState, String> {
+    let config = config.sanitized();
     lk(&state.db)
         .save_focus_config(&config)
         .map_err(|e| e.to_string())?;
@@ -311,6 +365,7 @@ fn list_focus_sessions(
     start_date: String,
     end_date: String,
 ) -> Result<Vec<FocusSessionRecord>, String> {
+    validate_range(&start_date, &end_date)?;
     lk(&state.db)
         .list_focus_sessions(&start_date, &end_date)
         .map_err(|e| e.to_string())
@@ -327,6 +382,7 @@ fn save_settings(
     state: State<AppState>,
     settings: AppSettings,
 ) -> Result<AppSettings, String> {
+    let settings = settings.sanitized();
     lk(&state.db)
         .save_settings(&settings)
         .map_err(|e| e.to_string())?;
@@ -353,6 +409,7 @@ fn export_data(
     start_date: String,
     end_date: String,
 ) -> Result<Option<String>, String> {
+    validate_range(&start_date, &end_date)?;
     let (prev_start, prev_end) = compute_previous_range(&start_date, &end_date)?;
     let sessions = query_sessions_with_live(&state, &start_date, &end_date)?;
     let (content, default_name, ext) = {
@@ -405,23 +462,29 @@ fn log_manual_session(
     duration_mins: i64,
     tag: Option<String>,
 ) -> Result<ActivitySession, String> {
+    let title = title.trim().to_string();
+    if title.is_empty() || title.len() > MAX_TITLE_LEN {
+        return Err("Task title must be 1-256 characters".into());
+    }
+    let tag = validate_tag(&tag)?;
+    if !lk(&state.db).category_exists(&category_id).map_err(|e| e.to_string())? {
+        return Err("Unknown category".into());
+    }
+    // Clamp to one day: unbounded minutes overflowed `mins * 60 * 1000`.
+    let dur_secs = duration_mins.clamp(1, 24 * 60) * 60;
     let now_ms = Local::now().timestamp_millis();
-    let dur_secs = (duration_mins.max(1)) * 60;
     let start_ts = now_ms - dur_secs * 1000;
     let mut tags = vec!["manual".to_string()];
-    if let Some(t) = tag {
-        let trimmed = t.trim();
-        if !trimmed.is_empty() {
-            tags.push(trimmed.to_string());
-        }
+    if let Some(t) = &tag {
+        tags.push(t.clone());
     }
     let session = ActivitySession {
         id: uuid::Uuid::new_v4().to_string(),
         date: Local::now().format("%Y-%m-%d").to_string(),
         app_name: "Manual Task".to_string(),
         process_name: "manual".to_string(),
-        window_title: title.trim().to_string(),
-        domain_context: tags.get(1).cloned(),
+        window_title: title,
+        domain_context: tag,
         category_id,
         start_ts,
         end_ts: now_ms,
@@ -430,9 +493,7 @@ fn log_manual_session(
         tags,
         is_manual: true,
     };
-    lk(&state.db)
-        .upsert_sessions(&[session.clone()])
-        .map_err(|e| e.to_string())?;
+    lk(&state.db).upsert_sessions(&[session.clone()]).map_err(|e| e.to_string())?;
     state.data_dirty.store(true, Ordering::SeqCst);
     Ok(session)
 }
@@ -443,6 +504,9 @@ fn test_rule_match(
     app_name: String,
     window_title: String,
 ) -> Result<RuleTestResult, String> {
+    if app_name.len() > MAX_TEST_INPUT_LEN || window_title.len() > MAX_TEST_INPUT_LEN {
+        return Err("Sandbox input is too long".into());
+    }
     let db = lk(&state.db);
     let rules = db.list_rules().map_err(|e| e.to_string())?;
     let ignores = db.list_ignore_rules().map_err(|e| e.to_string())?;
@@ -459,9 +523,7 @@ fn test_rule_match(
 
 #[tauri::command(async)]
 fn clear_all_data(state: State<AppState>) -> Result<(), String> {
-    let mut tracker = lk(&state.tracker);
-    tracker.current = None;
-    drop(tracker);
+    lk(&state.tracker).current = None;
     lk(&state.db)
         .clear_all_activity_data()
         .map_err(|e| e.to_string())?;
