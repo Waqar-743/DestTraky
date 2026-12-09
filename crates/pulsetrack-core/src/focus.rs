@@ -19,10 +19,13 @@ pub struct FocusEngine {
     pub distractions_in_session: u32,
     last_distraction_app: Option<String>,
     last_distraction_ms: i64,
+    /// Local date (YYYY-MM-DD) that `completed_cycles_today` belongs to.
+    cycles_date: String,
 }
 
 impl FocusEngine {
     pub fn new(config: FocusConfig, completed_cycles_today: u32, current_streak_days: u32) -> Self {
+        let config = config.sanitized();
         let total = config.focus_mins.max(1) * 60;
         Self {
             config,
@@ -36,11 +39,21 @@ impl FocusEngine {
             distractions_in_session: 0,
             last_distraction_app: None,
             last_distraction_ms: 0,
+            cycles_date: Local::now().format("%Y-%m-%d").to_string(),
+        }
+    }
+
+    /// Reset the per-day cycle counter when the local date changes. The app runs for days in the
+    /// tray, so without this "cycles today" (and the long-break cadence) kept counting forever.
+    pub fn roll_day(&mut self, today: &str) {
+        if self.cycles_date != today {
+            self.cycles_date = today.to_string();
+            self.completed_cycles_today = 0;
         }
     }
 
     pub fn update_config(&mut self, config: FocusConfig) {
-        self.config = config;
+        self.config = config.sanitized();
         if self.phase == FocusPhase::Idle {
             let total = self.config.focus_mins.max(1) * 60;
             self.total_secs = total;
@@ -84,6 +97,8 @@ impl FocusEngine {
 
     /// Advance timer by 1 second. Returns completed FocusSessionRecord & notification if phase completes.
     pub fn tick_1s(&mut self, now_ms: i64) -> (Option<FocusSessionRecord>, Option<AlertNotification>) {
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        self.roll_day(&today);
         if !self.running || self.phase == FocusPhase::Idle {
             return (None, None);
         }
@@ -240,6 +255,17 @@ mod tests {
             "2026-11-22".to_string(), // gap on Nov 23
         ];
         assert_eq!(compute_focus_streak(&dates, today), 3);
+    }
+
+    #[test]
+    fn cycle_counter_resets_on_new_day() {
+        let mut engine = FocusEngine::new(FocusConfig::default(), 3, 1);
+        engine.cycles_date = "2026-11-25".into();
+        engine.roll_day("2026-11-26");
+        assert_eq!(engine.completed_cycles_today, 0);
+        engine.completed_cycles_today = 2;
+        engine.roll_day("2026-11-26");
+        assert_eq!(engine.completed_cycles_today, 2);
     }
 
     #[test]
