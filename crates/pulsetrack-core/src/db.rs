@@ -349,16 +349,37 @@ impl Database {
         Ok(())
     }
 
+    /// Returns true when a category with this id exists.
+    pub fn category_exists(&self, id: &str) -> Result<bool, DbError> {
+        let found: Option<i64> = self
+            .conn
+            .query_row("SELECT 1 FROM categories WHERE id = ?1", params![id], |r| r.get(0))
+            .optional()?;
+        Ok(found.is_some())
+    }
+
+    /// Delete a user category. System categories are never deleted, and — critically — their
+    /// sessions are never reassigned (previously every session of a system category was moved to
+    /// Neutral even though the DELETE itself was refused).
     pub fn delete_category(&self, id: &str) -> Result<(), DbError> {
-        // Reassign existing sessions in deleted category back to neutral
-        self.conn.execute(
-            "UPDATE activity_sessions SET category_id = ?1 WHERE category_id = ?2",
-            params![CATEGORY_NEUTRAL_ID, id],
-        )?;
-        self.conn.execute(
+        let tx = self.conn.unchecked_transaction()?;
+        let deleted = tx.execute(
             "DELETE FROM categories WHERE id = ?1 AND is_system = 0",
             params![id],
         )?;
+        if deleted > 0 {
+            // Reassign sessions of the deleted category back to neutral
+            tx.execute(
+                "UPDATE activity_sessions SET category_id = ?1 WHERE category_id = ?2",
+                params![CATEGORY_NEUTRAL_ID, id],
+            )?;
+            // Drop daily limits that pointed at the removed category
+            tx.execute(
+                "DELETE FROM daily_limits WHERE target_type = 'category' AND target_value = ?1",
+                params![id],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -707,5 +728,62 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].duration_secs, 120);
         assert_eq!(rows[0].tags, vec!["coding".to_string()]);
+    }
+
+    fn session(id: &str, cat: &str) -> ActivitySession {
+        ActivitySession {
+            id: id.into(),
+            date: "2026-11-26".into(),
+            app_name: "App".into(),
+            process_name: "app.exe".into(),
+            window_title: "t".into(),
+            domain_context: None,
+            category_id: cat.into(),
+            start_ts: 0,
+            end_ts: 1000,
+            duration_secs: 1,
+            icon_key: None,
+            tags: vec![],
+            is_manual: true,
+        }
+    }
+
+    #[test]
+    fn deleting_system_category_keeps_its_sessions() {
+        let db = Database::open_in_memory().unwrap();
+        db.upsert_sessions(&[session("s1", CATEGORY_PRODUCTIVE_ID)]).unwrap();
+        db.delete_category(CATEGORY_PRODUCTIVE_ID).unwrap();
+        assert_eq!(db.list_categories().unwrap().len(), 3);
+        let rows = db.query_sessions("2026-11-26", "2026-11-26").unwrap();
+        assert_eq!(rows[0].category_id, CATEGORY_PRODUCTIVE_ID);
+    }
+
+    #[test]
+    fn deleting_user_category_moves_sessions_and_drops_limits() {
+        let db = Database::open_in_memory().unwrap();
+        db.save_category(&Category {
+            id: "study".into(),
+            name: "Study".into(),
+            color: "#9E7B3B".into(),
+            kind: ProductivityKind::Productive,
+            weight: 1.0,
+            is_system: false,
+        })
+        .unwrap();
+        db.save_limit(&DailyLimit {
+            id: "l1".into(),
+            target_type: LimitTargetType::Category,
+            target_value: "study".into(),
+            daily_limit_mins: 30,
+            enabled: true,
+            notify_at_80: true,
+        })
+        .unwrap();
+        db.upsert_sessions(&[session("s1", "study")]).unwrap();
+        db.delete_category("study").unwrap();
+        let rows = db.query_sessions("2026-11-26", "2026-11-26").unwrap();
+        assert_eq!(rows[0].category_id, CATEGORY_NEUTRAL_ID);
+        assert!(db.list_limits().unwrap().is_empty());
+        assert!(!db.category_exists("study").unwrap());
     }
 }
