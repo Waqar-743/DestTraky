@@ -12,10 +12,11 @@ export function AlertToast({ alert, onDismiss }: AlertToastProps) {
   const isWarning =
     alert.kind === "focus_distraction" ||
     alert.kind === "limit_reached" ||
-    alert.kind === "limit_warning";
+    alert.kind === "limit_warning" ||
+    alert.kind === "error";
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 pt-card border-borderStrong px-4 py-3 flex items-center gap-3 max-w-sm">
+    <div role="status" aria-live="polite" className="fixed bottom-5 right-5 z-50 pt-card border-borderStrong px-4 py-3 flex items-center gap-3 max-w-sm">
       {isWarning ? (
         <AlertTriangle className="w-4 h-4 text-rustPulse shrink-0" />
       ) : (

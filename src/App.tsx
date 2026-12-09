@@ -104,6 +104,28 @@ export function App() {
     presetRef.current = preset;
   }, [preset]);
 
+  const showAlert = useCallback((al: AlertNotification) => {
+    setAlert(al);
+    window.setTimeout(() => {
+      setAlert((cur) => (cur?.timestampMs === al.timestampMs ? null : cur));
+    }, 5000);
+  }, []);
+
+  // Backend errors (validation failures, IO errors) used to become silent unhandled rejections.
+  const reportError = useCallback(
+    (err: unknown) => {
+      const body = err instanceof Error ? err.message : String(err);
+      showAlert({ kind: "error", title: "Action failed", body, target: "error", timestampMs: Date.now() });
+    },
+    [showAlert]
+  );
+
+  const guard =
+    <A extends unknown[]>(fn: (...args: A) => Promise<void>) =>
+    (...args: A): void => {
+      fn(...args).catch(reportError);
+    };
+
   const refreshData = useCallback(async (sDate: string, eDate: string) => {
     const today = toLocalDateString(new Date());
     const [sum, sess, heatSess, cats, rls, igs, lims, foc, fHist, stg, lv] = await Promise.all([
@@ -153,14 +175,16 @@ export function App() {
       setSummary(sum);
       setSessions(sess);
       setLimits(lims);
+    } catch {
+      // Transient live refresh failure; the next tick retries.
     } finally {
       liveRefreshInFlight.current = false;
     }
   }, []);
 
   useEffect(() => {
-    void refreshData(startDate, endDate);
-  }, [startDate, endDate, refreshData]);
+    refreshData(startDate, endDate).catch(reportError);
+  }, [startDate, endDate, refreshData, reportError]);
 
   // Roll relative presets (Today / 7D / 30D) forward after midnight. DestTraky lives in the tray
   // for days; previously the dashboard stayed pinned to the launch day and live refresh stopped.
@@ -198,29 +222,25 @@ export function App() {
     // handled twice. Track cancellation and unsubscribe as soon as the promise lands.
     let cancelled = false;
     let cleanup: (() => void) | null = null;
-    void api
+    api
       .subscribeEvents({
         onLive: (lv) => {
           setLive(lv);
           void refreshLiveMetrics();
         },
         onFocus: (fc) => setFocus(fc),
-        onAlert: (al) => {
-          setAlert(al);
-          window.setTimeout(() => {
-            setAlert((cur) => (cur?.timestampMs === al.timestampMs ? null : cur));
-          }, 5000);
-        },
+        onAlert: showAlert,
       })
       .then((unsub) => {
         if (cancelled) unsub();
         else cleanup = unsub;
-      });
+      })
+      .catch(reportError);
     return () => {
       cancelled = true;
       cleanup?.();
     };
-  }, [refreshLiveMetrics]);
+  }, [refreshLiveMetrics, showAlert, reportError]);
 
   const handleSelectPreset = (next: DateRangePreset) => {
     setPreset(next);
@@ -243,21 +263,21 @@ export function App() {
     setRange({ startDate: date, endDate: date });
   };
 
-  const handleTogglePause = async () => {
+  const handleTogglePause = guard(async () => {
     const updated = await api.setPaused(!live.paused);
     setLive(updated);
-  };
+  });
 
-  const handleToggleTheme = async () => {
+  const handleToggleTheme = guard(async () => {
     const nextTheme = settings.theme === "dark" ? "light" : "dark";
     const saved = await api.saveSettings({ ...settings, theme: nextTheme });
     setSettings(saved);
-  };
+  });
 
-  const handleExport = async (format: "csv" | "json") => {
+  const handleExport = guard(async (format: "csv" | "json") => {
     const path = await api.exportData(format, startDate, endDate);
     if (path) {
-      setAlert({
+      showAlert({
         kind: "export_done",
         title: `Exported ${format.toUpperCase()}`,
         body: path,
@@ -265,100 +285,100 @@ export function App() {
         timestampMs: Date.now(),
       });
     }
-  };
+  });
 
   const handleInspectApp = (appName: string) => {
     setTimelineAppFilter(appName);
     setActiveTab("timeline");
   };
 
-  const handleLogManualTask = async (
+  const handleLogManualTask = guard(async (
     title: string,
     categoryId: string,
     durationMins: number,
     tag: string | null
   ) => {
     await api.logManualSession(title, categoryId, durationMins, tag);
-    void refreshData(startDate, endDate);
-    setAlert({
+    await refreshData(startDate, endDate);
+    showAlert({
       kind: "task_logged",
       title: "Task logged",
       body: `${title} (${durationMins}m)`,
       target: "timeline",
       timestampMs: Date.now(),
     });
-  };
+  });
 
   const handleTestRule = useCallback(
     (appName: string, windowTitle: string) => api.testRuleMatch(appName, windowTitle),
     []
   );
 
-  const handleSaveCategory = async (cat: Category) => {
+  const handleSaveCategory = guard(async (cat: Category) => {
     const next = await api.saveCategory(cat);
     setCategories(next);
-    void refreshData(startDate, endDate);
-  };
+    await refreshData(startDate, endDate);
+  });
 
-  const handleDeleteCategory = async (id: string) => {
+  const handleDeleteCategory = guard(async (id: string) => {
     const next = await api.deleteCategory(id);
     setCategories(next);
-    void refreshData(startDate, endDate);
-  };
+    await refreshData(startDate, endDate);
+  });
 
-  const handleSaveRule = async (rule: CategoryRule) => {
+  const handleSaveRule = guard(async (rule: CategoryRule) => {
     const next = await api.saveRule(rule);
     setRules(next);
-    void refreshData(startDate, endDate);
-  };
+    await refreshData(startDate, endDate);
+  });
 
-  const handleDeleteRule = async (id: string) => {
+  const handleDeleteRule = guard(async (id: string) => {
     const next = await api.deleteRule(id);
     setRules(next);
-    void refreshData(startDate, endDate);
-  };
+    await refreshData(startDate, endDate);
+  });
 
-  const handleSaveIgnore = async (rule: IgnoreRule) => {
+  const handleSaveIgnore = guard(async (rule: IgnoreRule) => {
     const next = await api.saveIgnoreRule(rule);
     setIgnoreRules(next);
-  };
+  });
 
-  const handleDeleteIgnore = async (id: string) => {
+  const handleDeleteIgnore = guard(async (id: string) => {
     const next = await api.deleteIgnoreRule(id);
     setIgnoreRules(next);
-  };
+  });
 
-  const handleSaveLimit = async (limit: DailyLimit) => {
+  const handleSaveLimit = guard(async (limit: DailyLimit) => {
     const next = await api.saveLimit(limit);
     setLimits(next);
-  };
+  });
 
-  const handleDeleteLimit = async (id: string) => {
+  const handleDeleteLimit = guard(async (id: string) => {
     const next = await api.deleteLimit(id);
     setLimits(next);
-  };
+  });
 
-  const handleUpdateFocusConfig = async (cfg: FocusConfig) => {
+  const handleUpdateFocusConfig = guard(async (cfg: FocusConfig) => {
     const next = await api.updateFocusConfig(cfg);
     setFocus(next);
-  };
+  });
 
-  const handleSaveSettings = async (next: AppSettings) => {
+  const handleSaveSettings = guard(async (next: AppSettings) => {
     const saved = await api.saveSettings(next);
     setSettings(saved);
-  };
+  });
 
-  const handleClearAll = async () => {
+  const handleClearAll = guard(async () => {
     await api.clearAllData();
-    void refreshData(startDate, endDate);
-    setAlert({
+    await refreshData(startDate, endDate);
+    showAlert({
       kind: "cleared",
       title: "Data cleared",
       body: "Local activity history removed.",
       target: "data",
       timestampMs: Date.now(),
     });
-  };
+  });
 
   const knownApps = summary?.topApps.map((a) => a.appName) ?? [];
 
@@ -437,10 +457,10 @@ export function App() {
               <FocusView
                 focus={focus}
                 history={focusHistory}
-                onStart={() => void api.focusStart().then(setFocus)}
-                onPause={() => void api.focusPause().then(setFocus)}
-                onResume={() => void api.focusResume().then(setFocus)}
-                onReset={() => void api.focusReset().then(setFocus)}
+                onStart={() => void api.focusStart().then(setFocus, reportError)}
+                onPause={() => void api.focusPause().then(setFocus, reportError)}
+                onResume={() => void api.focusResume().then(setFocus, reportError)}
+                onReset={() => void api.focusReset().then(setFocus, reportError)}
                 onUpdateConfig={handleUpdateFocusConfig}
               />
             </div>
@@ -497,7 +517,7 @@ export function App() {
         onTogglePause={handleTogglePause}
         onToggleTheme={handleToggleTheme}
         onStartFocus={() => {
-          void api.focusStart().then(setFocus);
+          void api.focusStart().then(setFocus, reportError);
           setActiveTab("focus");
         }}
         onExport={handleExport}
