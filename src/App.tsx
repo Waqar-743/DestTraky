@@ -93,11 +93,16 @@ export function App() {
   const [alert, setAlert] = useState<AlertNotification | null>(null);
 
   const rangeRef = useRef({ startDate, endDate });
+  const presetRef = useRef<DateRangePreset>(preset);
   const liveRefreshInFlight = useRef(false);
 
   useEffect(() => {
     rangeRef.current = { startDate, endDate };
   }, [startDate, endDate]);
+
+  useEffect(() => {
+    presetRef.current = preset;
+  }, [preset]);
 
   const refreshData = useCallback(async (sDate: string, eDate: string) => {
     const today = toLocalDateString(new Date());
@@ -156,6 +161,21 @@ export function App() {
   useEffect(() => {
     void refreshData(startDate, endDate);
   }, [startDate, endDate, refreshData]);
+
+  // Roll relative presets (Today / 7D / 30D) forward after midnight. DestTraky lives in the tray
+  // for days; previously the dashboard stayed pinned to the launch day and live refresh stopped.
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const p = presetRef.current;
+      if (p === "custom") return;
+      const next = resolvePresetRange(p);
+      const cur = rangeRef.current;
+      if (next.startDate !== cur.startDate || next.endDate !== cur.endDate) {
+        setRange(next);
+      }
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", settings.theme);
