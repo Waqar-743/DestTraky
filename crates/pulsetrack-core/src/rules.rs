@@ -1,7 +1,62 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use chrono::{DateTime, Datelike, Local, Timelike, Weekday};
-use regex::RegexBuilder;
+use regex::{Regex, RegexBuilder};
 
 use crate::models::{CategoryRule, IgnoreRule, RuleMatchType, RuleTestResult, CATEGORY_NEUTRAL_ID};
+
+/// Maximum accepted length (in bytes) for a rule / ignore pattern.
+pub const MAX_PATTERN_LEN: usize = 512;
+/// Compiled-program size cap for user regexes (bounds memory / compile time).
+const REGEX_SIZE_LIMIT: usize = 1 << 18;
+/// Per-thread compiled regex cache size before it is flushed.
+const REGEX_CACHE_CAP: usize = 512;
+
+thread_local! {
+    /// Compiled regexes keyed by pattern. `None` caches a compile failure so a broken pattern
+    /// is not recompiled on every 1s tick.
+    static REGEX_CACHE: RefCell<HashMap<String, Option<Regex>>> = RefCell::new(HashMap::new());
+}
+
+fn build_regex(pat: &str) -> Result<Regex, regex::Error> {
+    RegexBuilder::new(pat)
+        .case_insensitive(true)
+        .size_limit(REGEX_SIZE_LIMIT)
+        .dfa_size_limit(REGEX_SIZE_LIMIT)
+        .build()
+}
+
+fn cached_regex_is_match(pat: &str, haystack: &str) -> bool {
+    REGEX_CACHE.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        if !cache.contains_key(pat) {
+            if cache.len() >= REGEX_CACHE_CAP {
+                cache.clear();
+            }
+            cache.insert(pat.to_string(), build_regex(pat).ok());
+        }
+        cache
+            .get(pat)
+            .and_then(|re| re.as_ref())
+            .is_some_and(|re| re.is_match(haystack))
+    })
+}
+
+/// Validate a user-supplied rule pattern before it is persisted.
+pub fn validate_pattern(pattern: &str, is_regex: bool) -> Result<(), String> {
+    let pat = pattern.trim();
+    if pat.is_empty() {
+        return Err("Pattern must not be empty".into());
+    }
+    if pat.len() > MAX_PATTERN_LEN {
+        return Err(format!("Pattern is too long (max {MAX_PATTERN_LEN} characters)"));
+    }
+    if is_regex {
+        build_regex(pat).map_err(|e| format!("Invalid regular expression: {e}"))?;
+    }
+    Ok(())
+}
 
 fn pattern_matches(haystack: &str, pattern: &str, is_regex: bool) -> bool {
     let pat = pattern.trim();
@@ -9,12 +64,7 @@ fn pattern_matches(haystack: &str, pattern: &str, is_regex: bool) -> bool {
         return false;
     }
     if is_regex {
-        RegexBuilder::new(pat)
-            .case_insensitive(true)
-            .size_limit(1 << 18)
-            .build()
-            .map(|re| re.is_match(haystack))
-            .unwrap_or(false)
+        cached_regex_is_match(pat, haystack)
     } else {
         haystack.to_ascii_lowercase().contains(&pat.to_ascii_lowercase())
     }
@@ -265,6 +315,24 @@ mod tests {
             classify_activity("Chrome", "chrome.exe", "Rust Tutorial - YouTube", &rules),
             CATEGORY_PRODUCTIVE_ID
         );
+    }
+
+    #[test]
+    fn validate_pattern_rejects_bad_input() {
+        assert!(validate_pattern("github", false).is_ok());
+        assert!(validate_pattern(r"PR #\d+", true).is_ok());
+        assert!(validate_pattern("   ", false).is_err());
+        assert!(validate_pattern("(unclosed", true).is_err());
+        assert!(validate_pattern(&"a".repeat(MAX_PATTERN_LEN + 1), false).is_err());
+        // Huge counted repetitions blow past the compiled size limit and must be refused.
+        assert!(validate_pattern(r"(\w{1000}){1000}", true).is_err());
+    }
+
+    #[test]
+    fn invalid_regex_never_matches_and_is_cached() {
+        assert!(!pattern_matches("anything", "(unclosed", true));
+        assert!(!pattern_matches("anything", "(unclosed", true));
+        assert!(pattern_matches("Fix PR #12", r"pr #\d+", true));
     }
 
     #[test]
