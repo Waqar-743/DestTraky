@@ -3,9 +3,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 
-use std::sync::atomic::Ordering;
-
-use crate::{apply_pause, lk, AppState};
+use crate::{apply_pause, flush_on_exit, lk, AppState};
 
 pub const TRAY_ID: &str = "pulsetrack-tray";
 pub const MENU_SUMMARY_ID: &str = "tray-summary";
@@ -66,12 +64,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
             }
             MENU_QUIT_ID => {
                 if let Some(state) = app.try_state::<AppState>() {
-                    state.quitting.store(true, Ordering::SeqCst);
-                    let now_ms = Local::now().timestamp_millis();
-                    let flushed = lk(&state.tracker).shutdown(now_ms);
-                    if !flushed.is_empty() {
-                        let _ = lk(&state.db).upsert_sessions(&flushed);
-                    }
+                    flush_on_exit(&state);
                 }
                 app.exit(0);
             }

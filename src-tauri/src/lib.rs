@@ -20,7 +20,7 @@ use pulsetrack_core::models::{
 use pulsetrack_core::platform::create_platform_monitor;
 use pulsetrack_core::rules::test_rule_evaluation;
 use pulsetrack_core::tracker::{merge_live_sessions, ActivityTracker};
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
@@ -63,6 +63,16 @@ pub(crate) fn apply_pause(app: &AppHandle, state: &AppState, paused: bool) -> Re
     let _ = app.emit("pulsetrack:paused", paused);
     tray::refresh_tray_labels(app, state);
     Ok(live)
+}
+
+/// Persist the in-memory session on shutdown so the last minute of activity is never lost.
+pub(crate) fn flush_on_exit(state: &AppState) {
+    state.quitting.store(true, Ordering::SeqCst);
+    let now_ms = Local::now().timestamp_millis();
+    let flushed = lk(&state.tracker).shutdown(now_ms);
+    if !flushed.is_empty() {
+        let _ = lk(&state.db).upsert_sessions(&flushed);
+    }
 }
 
 fn query_sessions_with_live(
@@ -739,6 +749,17 @@ pub fn run() {
             test_rule_match,
             clear_all_data,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running DestTraky");
+        .build(tauri::generate_context!())
+        .expect("error while building DestTraky")
+        .run(|app, event| {
+            // Window close with "minimize to tray" off, or any other exit path besides the tray's
+            // Quit item, used to drop the in-memory session (up to one checkpoint interval of data).
+            if let RunEvent::Exit = event {
+                if let Some(state) = app.try_state::<AppState>() {
+                    if !state.quitting.load(Ordering::SeqCst) {
+                        flush_on_exit(&state);
+                    }
+                }
+            }
+        });
 }
